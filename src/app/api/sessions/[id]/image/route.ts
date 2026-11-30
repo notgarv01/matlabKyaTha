@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { apiError, parseJsonBody, requireSession } from "@/lib/api-response";
-import { updateSession } from "@/lib/session-store";
+import { apiError, parseJsonBody } from "@/lib/api-response";
+import { ensureSessionRecord, updateSession } from "@/lib/session-store";
 
 const ALLOWED_MIME = new Set([
   "image/png",
@@ -15,8 +15,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const check = requireSession(id);
-  if ("response" in check) return check.response;
+  ensureSessionRecord(id);
 
   const body = await parseJsonBody<{
     imageBase64?: string | null;

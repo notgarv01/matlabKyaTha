@@ -53,6 +53,30 @@ export function getSession(id: string): SessionData | null {
   return getStore().get(id) ?? null;
 }
 
+export function ensureSessionRecord(id: string): SessionData {
+  const existing = getSession(id);
+  if (existing) return existing;
+  const now = Date.now();
+  const recreated: SessionData = {
+    id,
+    createdAt: now,
+    expiresAt: now + SESSION_TTL_MS,
+    transcript: "",
+    transcriptSource: null,
+    contextNote: "",
+    contextPreset: "general",
+    outputLanguage: "auto",
+    screenshotBase64: null,
+    screenshotMimeType: null,
+    extractedScreenshotText: "",
+    analysis: null,
+    followUps: [],
+    helpfulFeedback: null,
+  };
+  getStore().set(id, recreated);
+  return recreated;
+}
+
 export function updateSession(
   id: string,
   updater: (current: SessionData) => SessionData

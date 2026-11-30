@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   AnalysisResult,
   ContextPreset,
@@ -24,6 +24,10 @@ export function useConversationSession() {
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>("auto");
   const [extractedScreenshotText, setExtractedScreenshotText] = useState("");
   const [hasScreenshot, setHasScreenshot] = useState(false);
+  const screenshotRef = useRef<{
+    base64: string | null;
+    mimeType: string | null;
+  }>({ base64: null, mimeType: null });
 
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [followUps, setFollowUps] = useState<FollowUpTurn[]>([]);
@@ -134,6 +138,7 @@ export function useConversationSession() {
     mimeType: string | null,
     extractedText: string
   ) {
+    screenshotRef.current = { base64: imageBase64, mimeType };
     setHasScreenshot(Boolean(imageBase64));
     try {
       const sid = await ensureSession();
@@ -186,6 +191,8 @@ export function useConversationSession() {
           contextPreset: activePreset,
           outputLanguage,
           extractedScreenshotText: activeChatText,
+          screenshotBase64: screenshotRef.current.base64 ?? undefined,
+          screenshotMimeType: screenshotRef.current.mimeType ?? undefined,
           transcriptSource: activeSource,
           geminiKeyOverride: geminiKeyOverride.trim() || undefined,
         }),
@@ -210,16 +217,21 @@ export function useConversationSession() {
   }
 
   async function handleFollowUp(question: string) {
-    if (!sessionId) return;
+    if (!analysis && !transcript.trim() && !sessionId) return;
     setIsFollowUpLoading(true);
     setErrorBanner(null);
     try {
-      const res = await fetch(`/api/sessions/${sessionId}/follow-up`, {
+      const sid = await ensureSession();
+      const res = await fetch(`/api/sessions/${sid}/follow-up`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question,
           outputLanguage,
+          transcript,
+          contextNote,
+          analysis: analysis ?? undefined,
+          history: followUps,
           geminiKeyOverride: geminiKeyOverride.trim() || undefined,
         }),
       });
@@ -255,6 +267,7 @@ export function useConversationSession() {
       );
     }
     setSessionId(null);
+    screenshotRef.current = { base64: null, mimeType: null };
     setTranscript("");
     setTranscriptSource("manual");
     setContextNote("");

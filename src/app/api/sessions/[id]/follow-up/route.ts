@@ -1,8 +1,12 @@
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
-import { apiError, parseJsonBody, requireSession } from "@/lib/api-response";
-import { updateSession } from "@/lib/session-store";
-import type { FollowUpTurn, OutputLanguage } from "@/lib/types";
+import { apiError, parseJsonBody } from "@/lib/api-response";
+import { ensureSessionRecord, updateSession } from "@/lib/session-store";
+import type {
+  AnalysisResult,
+  FollowUpTurn,
+  OutputLanguage,
+} from "@/lib/types";
 import { answerFollowUp } from "@/services/ai-provider";
 
 export async function POST(
@@ -10,26 +14,34 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const check = requireSession(id);
-  if ("response" in check) return check.response;
-  const { session } = check;
+  const session = ensureSessionRecord(id);
 
   const body = await parseJsonBody<{
     question?: string;
     outputLanguage?: OutputLanguage;
     geminiKeyOverride?: string;
+    transcript?: string;
+    contextNote?: string;
+    analysis?: AnalysisResult | null;
+    history?: FollowUpTurn[];
   }>(request);
 
   const question = body?.question?.trim();
   if (!question) return apiError("Please enter or speak a follow-up question.");
 
   const outputLanguage = body?.outputLanguage ?? session.outputLanguage;
+  const effectiveTranscript = body?.transcript ?? session.transcript;
+  const effectiveNote = body?.contextNote ?? session.contextNote;
+  const effectiveAnalysis = body?.analysis ?? session.analysis;
+  const effectiveHistory =
+    session.followUps.length > 0 ? session.followUps : (body?.history ?? []);
+
   const result = await answerFollowUp({
     question,
-    transcript: session.transcript,
-    contextNote: session.contextNote,
-    analysis: session.analysis,
-    history: session.followUps,
+    transcript: effectiveTranscript,
+    contextNote: effectiveNote,
+    analysis: effectiveAnalysis,
+    history: effectiveHistory,
     outputLanguage,
     geminiKeyOverride: body?.geminiKeyOverride,
   });
@@ -48,15 +60,19 @@ export async function POST(
     createdAt: Date.now(),
   };
 
-  const updated = updateSession(id, (curr) => ({
+  const nextHistory = [...effectiveHistory, userTurn, assistantTurn];
+  updateSession(id, (curr) => ({
     ...curr,
-    followUps: [...curr.followUps, userTurn, assistantTurn],
+    transcript: effectiveTranscript,
+    contextNote: effectiveNote,
+    analysis: effectiveAnalysis,
+    followUps: nextHistory,
   }));
 
   return NextResponse.json({
     userTurn,
     assistantTurn,
     engine: result.engine,
-    followUps: updated?.followUps ?? [],
+    followUps: nextHistory,
   });
 }

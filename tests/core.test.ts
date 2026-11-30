@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   createSession,
   deleteSession,
+  ensureSessionRecord,
   getSession,
   updateSession,
 } from "../src/lib/session-store.ts";
@@ -25,6 +26,15 @@ describe("session-store invariants", () => {
 
     assert.equal(deleteSession(s.id), true);
     assert.equal(getSession(s.id), null);
+  });
+
+  it("recreates missing serverless session shells on demand and still allows deletion", () => {
+    const recovered = ensureSessionRecord("cold-lambda-id");
+    assert.equal(recovered.id, "cold-lambda-id");
+    assert.equal(getSession("cold-lambda-id")?.id, "cold-lambda-id");
+
+    assert.equal(deleteSession("cold-lambda-id"), true);
+    assert.equal(getSession("cold-lambda-id"), null);
   });
 });
 

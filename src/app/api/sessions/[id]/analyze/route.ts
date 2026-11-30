@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { apiError, parseJsonBody, requireSession } from "@/lib/api-response";
-import { updateSession } from "@/lib/session-store";
+import { apiError, parseJsonBody } from "@/lib/api-response";
+import { ensureSessionRecord, updateSession } from "@/lib/session-store";
 import type {
   ContextPreset,
   OutputLanguage,
@@ -13,9 +13,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const check = requireSession(id);
-  if ("response" in check) return check.response;
-  const { session } = check;
+  const session = ensureSessionRecord(id);
 
   const body = await parseJsonBody<{
     transcript?: string;
@@ -23,6 +21,8 @@ export async function POST(
     contextPreset?: ContextPreset;
     outputLanguage?: OutputLanguage;
     extractedScreenshotText?: string;
+    screenshotBase64?: string | null;
+    screenshotMimeType?: string | null;
     transcriptSource?: TranscriptSource;
     geminiKeyOverride?: string;
   }>(request);
@@ -36,8 +36,16 @@ export async function POST(
   const contextNote = (body.contextNote ?? session.contextNote).trim();
   const preset = body.contextPreset ?? session.contextPreset;
   const outputLanguage = body.outputLanguage ?? session.outputLanguage;
+  const screenshotBase64 =
+    body.screenshotBase64 !== undefined
+      ? body.screenshotBase64
+      : session.screenshotBase64;
+  const screenshotMimeType =
+    body.screenshotMimeType !== undefined
+      ? body.screenshotMimeType
+      : session.screenshotMimeType;
 
-  if (!transcript && !extractedText && !session.screenshotBase64) {
+  if (!transcript && !extractedText && !screenshotBase64) {
     return apiError(
       "Please narrate what happened, paste the message, or attach a screenshot first."
     );
@@ -45,8 +53,8 @@ export async function POST(
 
   const analysis = await analyzeConversation({
     transcript,
-    screenshotBase64: session.screenshotBase64,
-    screenshotMimeType: session.screenshotMimeType,
+    screenshotBase64,
+    screenshotMimeType,
     extractedScreenshotText: extractedText,
     contextNote,
     preset,
@@ -61,12 +69,14 @@ export async function POST(
     contextNote,
     contextPreset: preset,
     outputLanguage,
+    screenshotBase64,
+    screenshotMimeType,
     extractedScreenshotText: extractedText,
     analysis,
   }));
 
   return NextResponse.json({
-    analysis: updated?.analysis,
+    analysis: updated?.analysis ?? analysis,
     sessionId: id,
   });
 }
