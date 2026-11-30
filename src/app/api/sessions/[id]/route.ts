@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
-import { deleteSession, getSession, updateSession } from "@/lib/session-store";
+import { apiError, parseJsonBody, requireSession } from "@/lib/api-response";
+import { deleteSession, updateSession } from "@/lib/session-store";
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const session = getSession(id);
-  if (!session) {
-    return NextResponse.json({ error: "Session not found or expired." }, { status: 404 });
-  }
+  const check = requireSession(id);
+  if ("response" in check) return check.response;
+  const { session } = check;
+
   return NextResponse.json({
     id: session.id,
     createdAt: session.createdAt,
@@ -32,9 +33,11 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as {
-    helpfulFeedback?: "up" | "down" | null;
-  };
+  const body = await parseJsonBody<{ helpfulFeedback?: "up" | "down" | null }>(
+    request
+  );
+  if (!body) return apiError("Invalid JSON body.");
+
   const updated = updateSession(id, (curr) => ({
     ...curr,
     helpfulFeedback:
@@ -42,9 +45,8 @@ export async function PATCH(
         ? body.helpfulFeedback
         : curr.helpfulFeedback,
   }));
-  if (!updated) {
-    return NextResponse.json({ error: "Session not found or expired." }, { status: 404 });
-  }
+  if (!updated) return apiError("Session not found or expired.", 404);
+
   return NextResponse.json({ ok: true, helpfulFeedback: updated.helpfulFeedback });
 }
 
@@ -53,6 +55,5 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const removed = deleteSession(id);
-  return NextResponse.json({ deleted: removed });
+  return NextResponse.json({ deleted: deleteSession(id) });
 }

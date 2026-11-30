@@ -30,6 +30,15 @@ export type OutputLanguage =
 
 export type ReplyTone = "chill" | "professional" | "boundary" | "local";
 
+export type TranscriptSource =
+  | "wispr-flow"
+  | "gemini-audio"
+  | "browser-speech"
+  | "manual"
+  | "sample";
+
+export type AnalysisEngine = "gemini" | "openai" | "pan-india-context-engine";
+
 export interface PossibleInterpretation {
   label: string;
   explanation: string;
@@ -60,7 +69,7 @@ export interface AnalysisResult {
   needs_clarification: boolean;
   clarification_question: string | null;
   audio_summary_script: string;
-  engine: "gemini" | "openai" | "pan-india-context-engine";
+  engine: AnalysisEngine;
 }
 
 export interface FollowUpTurn {
@@ -75,15 +84,7 @@ export interface SessionData {
   createdAt: number;
   expiresAt: number;
   transcript: string;
-  transcriptSource:
-    | "wispr-flow"
-    | "gemini-audio"
-    | "browser-speech"
-    | "manual"
-    | "sample"
-    | null;
-  inputSpeechLanguage: InputSpeechLanguage;
-  unclearTranscriptTokens: string[];
+  transcriptSource: TranscriptSource | null;
   contextNote: string;
   contextPreset: ContextPreset;
   outputLanguage: OutputLanguage;
@@ -105,4 +106,10 @@ export interface SampleScenario {
   contextNote: string;
   sampleChatText: string;
   pronunciationHint: string;
+}
+
+export interface ProviderCapabilities {
+  wisprFlowConfigured: boolean;
+  geminiConfigured: boolean;
+  openaiConfigured: boolean;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -42,6 +42,14 @@ export default function AnalysisView({
   const activeReply =
     analysis.reply_options.find((r) => r.tone === selectedTone) ??
     analysis.reply_options[0];
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   function handleSpeakSummary() {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;

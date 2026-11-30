@@ -1,36 +1,33 @@
 import { NextResponse } from "next/server";
-import { analyzeConversation } from "@/lib/ai-provider";
-import { getSession, updateSession } from "@/lib/session-store";
-import type { ContextPreset, OutputLanguage } from "@/lib/types";
+import { apiError, parseJsonBody, requireSession } from "@/lib/api-response";
+import { updateSession } from "@/lib/session-store";
+import type {
+  ContextPreset,
+  OutputLanguage,
+  TranscriptSource,
+} from "@/lib/types";
+import { analyzeConversation } from "@/services/ai-provider";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const session = getSession(id);
-  if (!session) {
-    return NextResponse.json({ error: "Session not found or expired." }, { status: 404 });
-  }
+  const check = requireSession(id);
+  if ("response" in check) return check.response;
+  const { session } = check;
 
-  const body = (await request.json().catch(() => null)) as {
+  const body = await parseJsonBody<{
     transcript?: string;
     contextNote?: string;
     contextPreset?: ContextPreset;
     outputLanguage?: OutputLanguage;
     extractedScreenshotText?: string;
-    transcriptSource?:
-      | "wispr-flow"
-      | "gemini-audio"
-      | "browser-speech"
-      | "manual"
-      | "sample";
+    transcriptSource?: TranscriptSource;
     geminiKeyOverride?: string;
-  } | null;
+  }>(request);
 
-  if (!body) {
-    return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
-  }
+  if (!body) return apiError("Invalid request payload.");
 
   const transcript = (body.transcript ?? session.transcript).trim();
   const extractedText = (
@@ -41,12 +38,8 @@ export async function POST(
   const outputLanguage = body.outputLanguage ?? session.outputLanguage;
 
   if (!transcript && !extractedText && !session.screenshotBase64) {
-    return NextResponse.json(
-      {
-        error:
-          "Please narrate what happened, paste the message, or attach a screenshot first.",
-      },
-      { status: 400 }
+    return apiError(
+      "Please narrate what happened, paste the message, or attach a screenshot first."
     );
   }
 

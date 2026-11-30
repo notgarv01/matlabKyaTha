@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Loader2, Mic, Send, Sparkles } from "lucide-react";
+import { createBrowserSpeechRecognition } from "@/lib/speech-recognition";
 import type { FollowUpTurn } from "@/lib/types";
 
 interface FollowUpChatProps {
@@ -42,31 +43,12 @@ export default function FollowUpChat({
   }
 
   function handleVoiceFollowUp() {
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-      };
-    };
+    const rec = createBrowserSpeechRecognition("en-IN", {
+      continuous: false,
+      interimResults: false,
+    });
+    if (!rec) return;
 
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechRec) return;
-
-    const rec = new SpeechRec();
-    rec.lang = "en-IN";
-    rec.interimResults = false;
     setIsListening(true);
     rec.onresult = (e) => {
       const spoken = e.results?.[0]?.[0]?.transcript ?? "";

@@ -1,107 +1,21 @@
-import fs from "fs";
-import path from "path";
+import { resolveProviderKey } from "@/lib/env";
+import type {
+  AnalysisEngine,
+  AnalysisResult,
+  ContextPreset,
+  FollowUpTurn,
+  OutputLanguage,
+} from "@/lib/types";
 import {
   buildFollowUpSystemPrompt,
   buildSystemPrompt,
 } from "./guardrails";
 import {
-  runLocalFollowUp,
-  runLocalHinglishAnalysis,
-} from "./hinglish-fallback";
-import type {
-  AnalysisResult,
-  ContextPreset,
-  FollowUpTurn,
-  OutputLanguage,
-} from "./types";
+  runRegionalFallbackAnalysis,
+  runRegionalFallbackFollowUp,
+} from "./regional-analyzer";
 
 const WISPR_ENDPOINT = "https://platform-api.wisprflow.ai/api/v1/dash/api";
-
-function readLocalEnvValue(keyName: string): string {
-  try {
-    const envPath = path.join(process.cwd(), ".env.local");
-    if (!fs.existsSync(envPath)) return "";
-    const content = fs.readFileSync(envPath, "utf8");
-    const match = content.match(new RegExp(`^${keyName}=(.*)$`, "m"));
-    return match?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function resolveServerKey(keyName: string, override?: string): string {
-  if (override?.trim()) return override.trim();
-  const localVal = readLocalEnvValue(keyName);
-  if (localVal) return localVal;
-  return process.env[keyName]?.trim() || "";
-}
-
-export function getProviderCapabilities() {
-  return {
-    wisprFlowConfigured: Boolean(resolveServerKey("WISPR_FLOW_API_KEY")),
-    geminiConfigured: Boolean(resolveServerKey("GEMINI_API_KEY")),
-    openaiConfigured: Boolean(resolveServerKey("OPENAI_API_KEY")),
-  };
-}
-
-export async function transcribeWithWisprFlow(params: {
-  wavBase64: string;
-  apiKeyOverride?: string;
-  languageHint?: string;
-}): Promise<{ text: string; source: "wispr-flow" } | null> {
-  const apiKey = resolveServerKey("WISPR_FLOW_API_KEY", params.apiKeyOverride);
-  if (!apiKey) return null;
-
-  const shortHint = params.languageHint?.split("-")[0];
-  const languages = shortHint
-    ? Array.from(
-        new Set([shortHint, "en", "hi", "ta", "mr", "kn", "te", "bn", "gu", "ml", "pa"])
-      )
-    : ["en", "hi", "ta", "mr", "kn", "te", "bn", "gu", "ml", "pa"];
-
-  const response = await fetch(WISPR_ENDPOINT, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      audio: params.wavBase64,
-      language: languages,
-      context: {
-        app: {
-          name: "Matlab Kya Tha?",
-          type: "ai",
-        },
-        dictionary_context: [
-          "paakalam",
-          "konjam",
-          "baghu ya",
-          "nodona",
-          "adjust maadona",
-          "chuddam",
-          "dekhta hoon",
-          "dekhi ki hoy",
-          "chalse",
-          "nokkam",
-          "vekhde haan",
-        ],
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    throw new Error(
-      `Wispr Flow API error (${response.status}): ${errText.slice(0, 160)}`
-    );
-  }
-
-  const data = (await response.json()) as { text?: string; transcript?: string };
-  const text = (data.text || data.transcript || "").trim();
-  return { text, source: "wispr-flow" };
-}
-
 const GEMINI_MODELS = [
   "gemini-3-flash-preview",
   "gemini-3.1-flash-lite",
@@ -162,12 +76,114 @@ async function callGeminiModel(
   );
 }
 
+function parseJsonSafely<T>(raw: string): T | null {
+  try {
+    const cleaned = raw
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeAnalysisResult(
+  rawText: string,
+  engine: Extract<AnalysisEngine, "gemini" | "openai">
+): AnalysisResult | null {
+  const parsed = parseJsonSafely<Omit<AnalysisResult, "engine">>(rawText);
+  if (!parsed || !parsed.summary || !Array.isArray(parsed.facts)) {
+    return null;
+  }
+  return {
+    ...parsed,
+    detected_language: parsed.detected_language || "Multilingual",
+    cultural_nuance:
+      parsed.cultural_nuance ||
+      "Context and regional phrasing shape how this message lands.",
+    pronunciation_guide: parsed.pronunciation_guide ?? null,
+    engine,
+  };
+}
+
+export async function transcribeWithWisprFlow(params: {
+  wavBase64: string;
+  apiKeyOverride?: string;
+  languageHint?: string;
+}): Promise<{ text: string; source: "wispr-flow" } | null> {
+  const apiKey = resolveProviderKey("WISPR_FLOW_API_KEY", params.apiKeyOverride);
+  if (!apiKey) return null;
+
+  const shortHint = params.languageHint?.split("-")[0];
+  const languages = shortHint
+    ? Array.from(
+        new Set([
+          shortHint,
+          "en",
+          "hi",
+          "ta",
+          "mr",
+          "kn",
+          "te",
+          "bn",
+          "gu",
+          "ml",
+          "pa",
+        ])
+      )
+    : ["en", "hi", "ta", "mr", "kn", "te", "bn", "gu", "ml", "pa"];
+
+  const response = await fetch(WISPR_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      audio: params.wavBase64,
+      language: languages,
+      context: {
+        app: {
+          name: "Matlab Kya Tha?",
+          type: "ai",
+        },
+        dictionary_context: [
+          "paakalam",
+          "konjam",
+          "baghu ya",
+          "nodona",
+          "adjust maadona",
+          "chuddam",
+          "dekhta hoon",
+          "dekhi ki hoy",
+          "chalse",
+          "nokkam",
+          "vekhde haan",
+        ],
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(
+      `Wispr Flow API error (${response.status}): ${errText.slice(0, 160)}`
+    );
+  }
+
+  const data = (await response.json()) as { text?: string; transcript?: string };
+  const text = (data.text || data.transcript || "").trim();
+  return { text, source: "wispr-flow" };
+}
+
 export async function transcribeWithGeminiAudio(params: {
   wavBase64: string;
   apiKeyOverride?: string;
   languageHint?: string;
 }): Promise<{ text: string; source: "gemini-audio" } | null> {
-  const apiKey = resolveServerKey("GEMINI_API_KEY", params.apiKeyOverride);
+  const apiKey = resolveProviderKey("GEMINI_API_KEY", params.apiKeyOverride);
   if (!apiKey) return null;
 
   const langHint = params.languageHint
@@ -211,19 +227,6 @@ export async function transcribeWithGeminiAudio(params: {
   return { text, source: "gemini-audio" };
 }
 
-function parseJsonSafely<T>(raw: string): T | null {
-  try {
-    const cleaned = raw
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-    return JSON.parse(cleaned) as T;
-  } catch {
-    return null;
-  }
-}
-
 export async function analyzeConversation(params: {
   transcript: string;
   screenshotBase64: string | null;
@@ -234,8 +237,8 @@ export async function analyzeConversation(params: {
   outputLanguage: OutputLanguage;
   geminiKeyOverride?: string;
 }): Promise<AnalysisResult> {
-  const geminiKey = resolveServerKey("GEMINI_API_KEY", params.geminiKeyOverride);
-  const openaiKey = resolveServerKey("OPENAI_API_KEY");
+  const geminiKey = resolveProviderKey("GEMINI_API_KEY", params.geminiKeyOverride);
+  const openaiKey = resolveProviderKey("OPENAI_API_KEY");
 
   const systemPrompt = buildSystemPrompt(params.preset, params.outputLanguage);
   const userContent = [
@@ -275,22 +278,14 @@ export async function analyzeConversation(params: {
             content?: { parts?: Array<{ text?: string; thought?: boolean }> };
           }>;
         };
-        const rawText = extractGeminiText(json);
-        const parsed = parseJsonSafely<Omit<AnalysisResult, "engine">>(rawText);
-        if (parsed && parsed.summary && Array.isArray(parsed.facts)) {
-          return {
-            ...parsed,
-            detected_language: parsed.detected_language || "Multilingual",
-            cultural_nuance:
-              parsed.cultural_nuance ||
-              "Context and regional phrasing shape how this message lands.",
-            pronunciation_guide: parsed.pronunciation_guide ?? null,
-            engine: "gemini",
-          };
-        }
+        const normalized = normalizeAnalysisResult(
+          extractGeminiText(json),
+          "gemini"
+        );
+        if (normalized) return normalized;
       }
     } catch {
-      // Fall through cleanly
+      // Fallback to OpenAI or local engine
     }
   }
 
@@ -329,26 +324,18 @@ export async function analyzeConversation(params: {
         const json = (await res.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
         };
-        const rawText = json.choices?.[0]?.message?.content ?? "";
-        const parsed = parseJsonSafely<Omit<AnalysisResult, "engine">>(rawText);
-        if (parsed && parsed.summary && Array.isArray(parsed.facts)) {
-          return {
-            ...parsed,
-            detected_language: parsed.detected_language || "Multilingual",
-            cultural_nuance:
-              parsed.cultural_nuance ||
-              "Context and regional phrasing shape how this message lands.",
-            pronunciation_guide: parsed.pronunciation_guide ?? null,
-            engine: "openai",
-          };
-        }
+        const normalized = normalizeAnalysisResult(
+          json.choices?.[0]?.message?.content ?? "",
+          "openai"
+        );
+        if (normalized) return normalized;
       }
     } catch {
-      // Fall through cleanly
+      // Fallback to local engine
     }
   }
 
-  return runLocalHinglishAnalysis({
+  return runRegionalFallbackAnalysis({
     transcript: params.transcript,
     screenshotText: params.extractedScreenshotText,
     contextNote: params.contextNote,
@@ -367,10 +354,10 @@ export async function answerFollowUp(params: {
   geminiKeyOverride?: string;
 }): Promise<{
   reply: string;
-  engine: "gemini" | "openai" | "pan-india-context-engine";
+  engine: AnalysisEngine;
 }> {
-  const geminiKey = resolveServerKey("GEMINI_API_KEY", params.geminiKeyOverride);
-  const openaiKey = resolveServerKey("OPENAI_API_KEY");
+  const geminiKey = resolveProviderKey("GEMINI_API_KEY", params.geminiKeyOverride);
+  const openaiKey = resolveProviderKey("OPENAI_API_KEY");
 
   const systemPrompt = buildFollowUpSystemPrompt(params.outputLanguage);
   const contextSummary = `ORIGINAL NARRATION: ${params.transcript}
@@ -411,7 +398,7 @@ PREVIOUS UNCLEAR POINTS: ${(params.analysis?.unclear_points ?? []).join("; ")}`;
         if (reply) return { reply, engine: "gemini" };
       }
     } catch {
-      // Fallback
+      // Fallback to OpenAI or local engine
     }
   }
 
@@ -445,16 +432,15 @@ PREVIOUS UNCLEAR POINTS: ${(params.analysis?.unclear_points ?? []).join("; ")}`;
         if (reply) return { reply, engine: "openai" };
       }
     } catch {
-      // Fallback
+      // Fallback to local engine
     }
   }
 
   return {
-    reply: runLocalFollowUp({
+    reply: runRegionalFallbackFollowUp({
       question: params.question,
       transcript: params.transcript,
       analysis: params.analysis,
-      outputLanguage: params.outputLanguage,
     }),
     engine: "pan-india-context-engine",
   };

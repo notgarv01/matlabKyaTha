@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import type { SessionData } from "./types";
 
-const SESSION_TTL_MS = 30 * 60 * 1000; // 30-minute ephemeral retention window
+const SESSION_TTL_MS = 30 * 60 * 1000;
 
 declare global {
   // eslint-disable-next-line no-var
@@ -34,8 +34,6 @@ export function createSession(): SessionData {
     expiresAt: now + SESSION_TTL_MS,
     transcript: "",
     transcriptSource: null,
-    inputSpeechLanguage: "en-IN",
-    unclearTranscriptTokens: [],
     contextNote: "",
     contextPreset: "general",
     outputLanguage: "auto",
@@ -52,9 +50,7 @@ export function createSession(): SessionData {
 
 export function getSession(id: string): SessionData | null {
   purgeExpired();
-  const session = getStore().get(id);
-  if (!session) return null;
-  return session;
+  return getStore().get(id) ?? null;
 }
 
 export function updateSession(

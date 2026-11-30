@@ -12,44 +12,12 @@ import {
   X,
 } from "lucide-react";
 import { blobTo16kHzWavBase64, formatDuration } from "@/lib/audio-utils";
+import { SPEECH_INPUT_LANGUAGES } from "@/lib/constants";
+import {
+  createBrowserSpeechRecognition,
+  type BrowserSpeechInstance,
+} from "@/lib/speech-recognition";
 import type { InputSpeechLanguage } from "@/lib/types";
-
-const SPEECH_LANGUAGES: Array<{ id: InputSpeechLanguage; label: string }> = [
-  { id: "en-IN", label: "Indian English / Mix" },
-  { id: "ta-IN", label: "Tamil (தமிழ்)" },
-  { id: "mr-IN", label: "Marathi (मराठी)" },
-  { id: "kn-IN", label: "Kannada (ಕನ್ನಡ)" },
-  { id: "te-IN", label: "Telugu (తెలుగు)" },
-  { id: "bn-IN", label: "Bengali (বাংলা)" },
-  { id: "gu-IN", label: "Gujarati (ગુજરાતી)" },
-  { id: "ml-IN", label: "Malayalam (മലയാളം)" },
-  { id: "pa-IN", label: "Punjabi (ਪੰਜਾਬੀ)" },
-  { id: "hi-IN", label: "Hindi (हिन्दी)" },
-];
-
-interface SpeechRecognitionAlternative {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultItem {
-  isFinal: boolean;
-  [index: number]: SpeechRecognitionAlternative;
-}
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<SpeechRecognitionResultItem>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((e: { error?: string }) => void) | null;
-  start: () => void;
-  stop: () => void;
-}
 
 interface VoiceRecorderProps {
   inputLanguage: InputSpeechLanguage;
@@ -87,8 +55,7 @@ export default function VoiceRecorder({
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const recognitionRef = useRef<BrowserSpeechInstance | null>(null);
   const finalSpeechRef = useRef<string>("");
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const secondsRef = useRef(0);
@@ -133,7 +100,6 @@ export default function VoiceRecorder({
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 64;
     source.connect(analyser);
-    analyserRef.current = analyser;
 
     const data = new Uint8Array(analyser.frequencyBinCount);
     const tick = () => {
@@ -150,20 +116,14 @@ export default function VoiceRecorder({
   }
 
   function startSpeechRecognition() {
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionLike;
-      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-    };
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    const rec = createBrowserSpeechRecognition(inputLanguage, {
+      continuous: true,
+      interimResults: true,
+    });
+    if (!rec) return;
 
     try {
-      const rec = new SpeechRec();
-      rec.lang = inputLanguage;
-      rec.continuous = true;
-      rec.interimResults = true;
       finalSpeechRef.current = "";
-
       rec.onresult = (event) => {
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -180,7 +140,7 @@ export default function VoiceRecorder({
       };
 
       rec.onerror = () => {
-        // Silent fallback: MediaRecorder audio still works for Wispr Flow / manual edit
+        // MediaRecorder audio still works for server transcription
       };
 
       rec.start();
@@ -371,7 +331,7 @@ export default function VoiceRecorder({
               }
               className="rounded-full border border-[#14281D]/20 bg-white px-2.5 py-1 text-[11px] font-bold text-[#14281D] focus:border-[#14281D] focus:outline-none"
             >
-              {SPEECH_LANGUAGES.map((l) => (
+              {SPEECH_INPUT_LANGUAGES.map((l) => (
                 <option key={l.id} value={l.id}>
                   Speak: {l.label}
                 </option>

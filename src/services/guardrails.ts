@@ -1,4 +1,4 @@
-import type { ContextPreset, OutputLanguage } from "./types";
+﻿import type { ContextPreset, OutputLanguage } from "@/lib/types";
 
 export const PRESET_DESCRIPTIONS: Record<ContextPreset, string> = {
   general: "Everyday conversation between friends, peers, or locals.",

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: matlab-kya-tha
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npx next start -H 0.0.0.0 -p ${PORT:-3000}
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: WISPR_FLOW_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

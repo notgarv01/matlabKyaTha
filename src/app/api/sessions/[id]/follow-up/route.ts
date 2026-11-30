@@ -1,32 +1,27 @@
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
-import { answerFollowUp } from "@/lib/ai-provider";
-import { getSession, updateSession } from "@/lib/session-store";
+import { apiError, parseJsonBody, requireSession } from "@/lib/api-response";
+import { updateSession } from "@/lib/session-store";
 import type { FollowUpTurn, OutputLanguage } from "@/lib/types";
+import { answerFollowUp } from "@/services/ai-provider";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const session = getSession(id);
-  if (!session) {
-    return NextResponse.json({ error: "Session not found or expired." }, { status: 404 });
-  }
+  const check = requireSession(id);
+  if ("response" in check) return check.response;
+  const { session } = check;
 
-  const body = (await request.json().catch(() => null)) as {
+  const body = await parseJsonBody<{
     question?: string;
     outputLanguage?: OutputLanguage;
     geminiKeyOverride?: string;
-  } | null;
+  }>(request);
 
   const question = body?.question?.trim();
-  if (!question) {
-    return NextResponse.json(
-      { error: "Please enter or speak a follow-up question." },
-      { status: 400 }
-    );
-  }
+  if (!question) return apiError("Please enter or speak a follow-up question.");
 
   const outputLanguage = body?.outputLanguage ?? session.outputLanguage;
   const result = await answerFollowUp({
