@@ -54,23 +54,9 @@ export default function HomePage() {
                   ?
                 </span>
               </span>
-              <span className="hidden md:inline-block rounded-full border border-[#8C5A3C]/35 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] text-[#8C5A3C]">
-                Wispr Flow × Scaler
-              </span>
             </div>
 
             <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowKeyModal(true)}
-                className="ripen-btn inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-[#14281D]/15 bg-white px-3.5 py-1.5 text-xs font-bold text-[#14281D] hover:border-[#14281D]"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-[#8C5A3C]" />
-                <span>
-                  {s.anyLiveProviderActive ? "Live APIs Active" : "Demo Mode"}
-                </span>
-              </button>
-
               {(s.transcript || s.analysis || s.hasScreenshot || s.sessionId) && (
                 <button
                   type="button"
